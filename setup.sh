@@ -16,6 +16,15 @@ ESETUP_ORIGINAL_PATH="$PATH"
 ESETUP_ORIGINAL_SHELL="${SHELL:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# This repo's root, under the name the Modules read it by. Resolved from the script's own
+# location and never from the caller's working directory, so where a run was started
+# cannot defeat it — which is also how every scripts/*.sh computes the same value for
+# itself. modules/identity.sh expands it, and because this file runs under `set -u` an
+# unassigned name aborts at the expansion rather than returning non-zero: `set -u` is
+# checked before the `|| true` that step is called behind, so the abort took the whole run
+# with it. Every full run and every --upgrade died there, after dotfiles and before Node,
+# Rust and the skills, from 2026-08-04 until this line existed.
+MANAGER_REPO="$SCRIPT_DIR"
 # Where the standalone dotfiles repo is cloned and stowed from (see docs/adr/0004).
 TARGET_DOTFILES="${TARGET_DOTFILES:-${HOME}/kernvex/dotfiles}"
 # Decrypted key from kernvex/ssh vault; per-repo git core.sshCommand uses this (no global ~/.ssh/config Host github.com).
@@ -1199,4 +1208,16 @@ source "${MODULES_DIR}/obsidian.sh"
 source "${MODULES_DIR}/macos.sh"
 source "${MODULES_DIR}/claude.sh"
 
-main "$@"
+# Only when EXECUTED, never when sourced.
+#
+# This file installs Homebrew, thirty-odd formulae and casks, stows a dotfiles repo over
+# $HOME, writes macOS defaults and offers to chsh the login shell — so sourcing it to
+# reach one of its functions would, without this, be a machine setup. That is not a
+# hypothetical: a sibling script in this project was once sourced in order to call one
+# function and ran a full installer three times against a live machine, overwriting
+# settings whose previous values are gone. The guard is also what lets a test source this
+# file to call the Modules' entry points one at a time, which is how a missing variable
+# now fails a suite instead of a machine (tests/setup.test.sh).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
