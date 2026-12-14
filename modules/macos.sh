@@ -20,9 +20,9 @@ speed_up_window_animations() {
   local effect_before
   effect_before="$(defaults read com.apple.dock mineffect 2>/dev/null || true)"
   defaults write com.apple.dock mineffect -string "scale" || log_warn "defaults write for mineffect failed."
-  defaults write com.apple.dock launchanim -bool false
-  defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false
-  defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
+  defaults write com.apple.dock launchanim -bool false || log_warn "defaults write for launchanim failed."
+  defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false || log_warn "defaults write for window animations failed."
+  defaults write NSGlobalDomain NSWindowResizeTime -float 0.001 || log_warn "defaults write for window resize time failed."
   if [[ "$effect_before" != "scale" ]]; then
     killall Dock 2>/dev/null || true
     log_info "Restarted the Dock to apply the minimize effect."

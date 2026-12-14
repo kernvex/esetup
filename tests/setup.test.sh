@@ -6,7 +6,7 @@
 # NOTHING HERE TOUCHES THE REAL MACHINE, and that is the first thing to read rather than
 # a footnote, because an unmodified `setup.sh` run against this machine would install
 # Homebrew, install thirty-odd formulae and casks, clone and stow the dotfiles repo over
-# $HOME, write four macOS `defaults`, restart the Dock, and chsh the login shell.
+# $HOME, write macOS `defaults`, restart the Dock, and offer to chsh the login shell.
 #
 # That has already gone wrong in this project: a sibling script was sourced in order to
 # reach one function and ran a full setup three times against the owner's machine,
@@ -86,20 +86,22 @@ for u in awk basename cat chmod cp cut date dirname find grep head id ln ls mkdi
 done
 
 # --- the stubs --------------------------------------------------------------
-# Recording stubs for the dangerous tools. They never succeed: a module that reaches one
-# of these gets a failure, and the attempt is on the probe log as evidence.
-STUBS="$T/stubs"; mkdir -p "$STUBS"
-make_stub() { # $1 = command name, $2 = exit code (default 1)
+# Recording stubs for the dangerous tools. These never succeed: a module that reaches one
+# of them gets a failure, and the attempt is on the probe log as evidence.
+# A second set succeeds, for the pass that accepts every prompt: there the point is how far a
+# Module gets, and a tool that fails ends it at its first line.
+STUBS="$T/stubs"; STUBS_OK="$T/stubs-ok"; mkdir -p "$STUBS" "$STUBS_OK"
+make_stub() { # $1 = directory, $2 = command name, $3 = exit code
   { printf '#!/bin/sh\n'
-    printf 'printf "STUB %s %%s\\n" "$*" >> "${PROBE_LOG:-/dev/null}"\n' "$1"
-    printf 'exit %s\n' "${2:-1}"
-  } > "$STUBS/$1"
-  chmod +x "$STUBS/$1"
+    printf 'printf "STUB %s %%s\\n" "$*" >> "${PROBE_LOG:-/dev/null}"\n' "$2"
+    printf 'exit %s\n' "$3"
+  } > "$1/$2"
+  chmod +x "$1/$2"
 }
 DANGEROUS="brew git curl uv gh defaults sudo chsh killall launchctl open xcode-select
            xcodebuild dotnet fnm node yarn corepack bun fish rustup rustc rustup-init jq
            brctl stow rsync make cmake docker ssh scp pgrep systemsetup"
-for s in $DANGEROUS; do make_stub "$s"; done
+for s in $DANGEROUS; do make_stub "$STUBS" "$s" 1; make_stub "$STUBS_OK" "$s" 0; done
 # Deliberately NOT stubbed: agent-reach, claude, mlx_whisper, conda, sdk. Those are what
 # the Steps produce, not what they run, and a `command -v` that finds one sends its Module
 # down the "already present" branch. A machine with nothing on it is the state worth
@@ -107,10 +109,9 @@ for s in $DANGEROUS; do make_stub "$s"; done
 # on a machine that happens not to have them.
 
 # --- the stage --------------------------------------------------------------
-# Allowlist, never a recursive copy. Scripts are stubs: the three that setup.sh and its
-# modules invoke by path are a neighbouring seam with its own suite
-# (tests/install-vendor-skills.test.sh), and this file's seam is the module sourced with
-# its helpers stubbed. The identity binary is a stub that SUCCEEDS, so the module's main
+# Allowlist, never a recursive copy. The scripts setup.sh and its modules invoke by path are
+# stubs, because this file's seam is the module sourced with its helpers stubbed. (Of those
+# scripts only install-vendor-skills.sh has a suite of its own.) The identity binary is a stub that SUCCEEDS, so the module's main
 # path runs and records which path it resolved the binary from — that recorded path is
 # what pins the variable under test to the script's own location.
 stage() { # $1 = label; prints the staged directory
@@ -159,8 +160,10 @@ REFUSED="$T/harness-refused"
 #   SP_HOME     fake home (default: a fresh one under the temp root)
 #   SP_CWD      working directory (default: a fresh empty one)
 #   SP_TTY      1 = give the run a terminal (default 0)
-#   SP_EXEC     1 = EXECUTE setup.sh; otherwise SOURCE it
+#   SP_EXEC     1 = EXECUTE setup.sh; path = execute it by bare name, found on PATH;
+#               otherwise SOURCE it
 #   SP_SOURCE   shell to run after the source, in the same shell
+#   SP_STUBS    stub directory (default: the one whose tools fail)
 #
 # Prints the run's combined output. No exit code is returned on purpose: `--help` makes
 # every run here exit 0 whether or not main ran, so an exit-code assertion would pass for
@@ -186,7 +189,7 @@ spawn() {
 
   {
     printf 'export HOME=%s\n' "$home"
-    printf 'export PATH=%s\n' "$STUBS:$FENCE"
+    printf 'export PATH=%s\n' "${SP_STUBS:-$STUBS}:$FENCE"
     printf 'export PROBE_LOG=%s\n' "$PROBE_LOG"
     printf 'export TERM=dumb\n'
     # Belt and braces behind `env -i`: if the export above were ever written wrong, HOME
@@ -195,6 +198,8 @@ spawn() {
     printf 'cd %s || exit 99\n' "$cwd"
     if [ "${SP_EXEC:-0}" = 1 ]; then
       printf 'exec /bin/bash %s/setup.sh --help\n' "$stage"
+    elif [ "${SP_EXEC:-0}" = path ]; then
+      printf 'PATH=%s:$PATH exec /bin/bash setup.sh --help\n' "$stage"
     else
       printf '. %s/setup.sh --help\n' "$stage"
       printf '%s\n' "${SP_SOURCE:-}"
@@ -248,7 +253,7 @@ run_spawn() {
   fi
 }
 reset_spawn() {
-  SP_STAGE=""; SP_HOME=""; SP_CWD=""; SP_TTY=0; SP_EXEC=0; SP_SOURCE=""
+  SP_STAGE=""; SP_HOME=""; SP_CWD=""; SP_TTY=0; SP_EXEC=0; SP_SOURCE=""; SP_STUBS=""
   : > "$PROBE_LOG"
 }
 
@@ -340,6 +345,12 @@ has "and answered for this repo" "$OUT" "--claude-skills"
 is  "while attempting nothing"   "" "$(probe)"
 is  "and writing nothing"        "$HOME_BEFORE" "$(cd "$SP_HOME" && find . | sort)"
 
+# `bash setup.sh` from another directory, with the repo on PATH. Here $0 is the bare name and
+# BASH_SOURCE[0] the full path, so a guard that compares the two does nothing and exits 0.
+reset_spawn; SP_STAGE="$(stage on-path)"; SP_EXEC=path
+run_spawn
+has "main runs when bash finds setup.sh on PATH" "$OUT" "Usage:"
+
 # --- the Module helper stubs ------------------------------------------------
 # setup.sh's own shared machinery, replaced so that what runs when an entry point is
 # called is the Module's own logic and nothing else. Every name here is one a Module's
@@ -361,8 +372,7 @@ STUBS_EOF
 
 # ---------------------------------------------------------------------------
 echo "== the repo root comes from the script's own location =="
-# The Modules are sourced into setup.sh's process and read its globals; scripts/*.sh each
-# resolve this same value from their own location. Resolving it from the caller's working
+# The Modules are sourced into setup.sh's process and read its globals. Resolving it from the caller's working
 # directory instead would be defeated by where a run was started — a `curl | bash`, a cron
 # entry, a shell whose cwd is anywhere else.
 reset_spawn; STG="$(stage root)"; SP_STAGE="$STG"
@@ -389,88 +399,136 @@ has   "the next step is reached"       "$OUT" "REACHED-THE-NEXT-STEP"
 has   "and the module resolved its binary under the staged repo, not elsewhere" \
       "$(probe)" "IDENTITY ${STG}/identity/bin/identity apply"
 
-# --- the Declared Set of entry points ---------------------------------------
-# Written out rather than discovered, the way setup.sh enumerates its Modules rather than
-# globbing them — and then checked against what is really there, so a Module that gains
-# an entry point cannot quietly go uncovered.
-DECLARED="optional_agent_reach optional_db_tunnel optional_dotnet optional_dotnet_versioned
-optional_gcloud optional_karabiner_manager optional_maui_workload optional_miniconda
+# --- the Module functions setup.sh calls --------------------------------------
+# Written out, then checked against what is really there, so a Module function that setup.sh
+# starts calling cannot quietly go uncovered. A function only another Module function calls is
+# reached through its caller.
+CALLED="disable_spotlight_hotkey install_claude
+optional_agent_reach optional_db_tunnel optional_dotnet optional_dotnet_versioned
+optional_gcloud optional_karabiner_manager optional_miniconda
 optional_obsidian_habit_tracker optional_obsidian_lingo optional_sdkman optional_voiceink
-setup_claude_skills setup_dotfiles setup_identity_routing"
+run_fnm_default_node run_mlx_whisper_tool run_rustup_default_toolchain
+set_fish_default_shell setup_claude_skills setup_dotfiles setup_identity_routing
+speed_up_window_animations"
 
 { printf '%s\n' 'set +e'
   printf '%s\n' 'case "$-" in *u*) : ;; *) echo "SMOKE-ABORT: the undefined-variable setting is not in effect"; exit 1 ;; esac'
   printf '%s\n' 'for fn in \'
-  printf '  %s \\\n' $DECLARED
+  printf '  %s \\\n' $CALLED
   printf '%s\n' '  ; do'
   printf '%s\n' '  if [ "$(type -t "$fn")" != function ]; then printf "NOT-A-FUNCTION %s\\n" "$fn"; continue; fi'
   # One subshell per call, so a refused expansion ends the call rather than the run and
-  # every remaining entry point still gets its turn.
+  # every remaining function still gets its turn.
   printf '%s\n' '  smoke_out="$( ( "$fn" ) 2>&1 )"'
   printf '%s\n' '  printf "%s\\n" "$smoke_out"'
   printf '%s\n' '  case "$smoke_out" in'
   printf '%s\n' '    *"unbound variable"*) printf "REFUSED-EXPANSION %s\\n" "$fn" ;;'
+  printf '%s\n' '    *"command not found"*) printf "MISSING-COMMAND %s\\n" "$fn" ;;'
   printf '%s\n' '    *) printf "COMPLETED %s\\n" "$fn" ;;'
   printf '%s\n' '  esac'
   printf '%s\n' 'done'
   printf '%s\n' 'echo SMOKE-REACHED-THE-END'
 } > "$T/smoke-run.bash"
 
-echo "== the Declared Set is the set that is there =="
-is "every entry point in the Modules is one this file calls" \
-   "$(printf '%s\n' $DECLARED | sort | tr '\n' ' ')" \
-   "$(grep -ho '^\(optional\|setup\)_[a-z0-9_]*()' "$ROOT"/modules/*.sh | sed 's/()$//' | sort | tr '\n' ' ')"
+echo "== the list is the set that is there =="
+# Comments are stripped first: a Module function named in one is not a call.
+grep -v '^[[:space:]]*#' "$ROOT/setup.sh" > "$T/setup-code"
+is "every Module function setup.sh calls is one this file calls" \
+   "$(printf '%s\n' $CALLED | sort | tr '\n' ' ')" \
+   "$(sed -n 's/^\([a-z_][a-z0-9_]*\)() {.*/\1/p' "$ROOT"/modules/*.sh | sort -u \
+      | while read -r fn; do grep -qw -- "$fn" "$T/setup-code" && printf '%s\n' "$fn"; done | tr '\n' ' ')"
 is "every Module on disk is one setup.sh sources" \
-   "$(ls "$ROOT"/modules/*.sh | wc -l | tr -d ' ')" \
-   "$(grep -c '^source "\${MODULES_DIR}/' "$ROOT/setup.sh" | tr -d ' ')"
+   "$(cd "$ROOT/modules" && ls *.sh | sort | tr '\n' ' ')" \
+   "$(sed -n 's|^source "${MODULES_DIR}/\(.*\)"$|\1|p' "$ROOT/setup.sh" | sort | tr '\n' ' ')"
+# The helpers are replaced by stubs, so a helper setup.sh renamed would still answer here and
+# be missing on a machine.
+for fn in $(sed -n 's/^\([a-z_]*\)() .*/\1/p' "$T/smoke-stubs.bash"); do
+  is "setup.sh still defines $fn" "yes" "$(grep -q "^$fn()" "$ROOT/setup.sh" && echo yes || echo no)"
+done
 
 # ---------------------------------------------------------------------------
-# Every entry point, called once, with the helpers stubbed, under the setting that turned
-# the original missing variable into an abort. This is the case that makes the NEXT
-# missing variable fail a suite instead of a machine: the declared set is the whole set,
-# and `COMPLETED <name>` is withheld from any call whose expansion was refused.
+# Each of those functions, called once per pass with the helpers stubbed, under the setting
+# that turned the original missing variable into an abort. `COMPLETED <name>` is withheld from
+# a call that expanded an unassigned name or ran a command that is not there.
 #
-# Twice, because the two values of the non-interactive global are two different halves of
-# every Module: one half is the --upgrade branch, which converges and reports, and the
-# other is the branch that asks. Declining is the only answer a test may give.
-for smoke_pass in upgrade interactive; do
+# Three passes: --upgrade, which converges and reports; interactive with every prompt
+# declined; and interactive with every prompt accepted, which is the only one that reaches
+# what a Module does after its question. Accepting is safe for the reason everything here is:
+# HOME is fake and every installer is a stub. A line no pass reaches is still uncovered.
+for smoke_pass in upgrade decline accept; do
+  smoke_ni=0; smoke_stubs="$STUBS"; smoke_prompt=''
   case "$smoke_pass" in
-    upgrade)     smoke_ni=1; echo "== every Module entry point, once, under --upgrade ==" ;;
-    interactive) smoke_ni=0; echo "== every Module entry point, once, interactively, declining ==" ;;
+    upgrade) smoke_ni=1; echo "== every Module function setup.sh calls, under --upgrade ==" ;;
+    decline) echo "== the same, interactively, declining ==" ;;
+    accept)  echo "== the same, interactively, accepting =="
+             smoke_stubs="$STUBS_OK"
+             smoke_prompt='prompt_yes_no() { printf "PROMPT %s\n" "$1"; return 0; }' ;;
   esac
-  reset_spawn; STG="$(stage "smoke-$smoke_pass")"; SP_STAGE="$STG"
+  reset_spawn; STG="$(stage "smoke-$smoke_pass")"; SP_STAGE="$STG"; SP_STUBS="$smoke_stubs"
+  # The submodules three of the Modules build from, as far as a Module looks before it builds.
+  for sub in karabiner-manager obsidian-habit-tracker obsidian-lingo; do
+    mkdir -p "$STG/$sub"; echo '{}' > "$STG/$sub/package.json"
+  done
   SP_HOME="$T/home-smoke-$smoke_pass"; mkdir -p "$SP_HOME"
   SP_SOURCE=". $T/smoke-stubs.bash
+$smoke_prompt
 NONINTERACTIVE=$smoke_ni
 . $T/smoke-run.bash"
   run_spawn
   hasnt "the undefined-variable setting was in effect" "$OUT" "SMOKE-ABORT"
   hasnt "no expansion was refused"                     "$OUT" "unbound variable"
-  has   "every entry point got its turn"               "$OUT" "SMOKE-REACHED-THE-END"
-  for fn in $DECLARED; do
+  hasnt "no command was missing"                       "$OUT" "MISSING-COMMAND"
+  has   "every function got its turn"                  "$OUT" "SMOKE-REACHED-THE-END"
+  for fn in $CALLED; do
     has "$fn completed" "$OUT" "COMPLETED $fn"
   done
-  # The containment, read off the run rather than assumed. These four are the ones whose
-  # success would be a change to a machine; every one of them is a stub that cannot
-  # succeed, and none of them should have been reached at all.
-  hasnt "no package manager was reached"     "$(probe)" "STUB brew"
-  hasnt "nothing was downloaded"             "$(probe)" "STUB curl"
-  hasnt "no macOS default was written"       "$(probe)" "STUB defaults"
-  hasnt "and nothing asked for root"         "$(probe)" "STUB sudo"
-  # And the writes that did happen landed in the home the run was given, which is the
-  # other half of that claim: absence of damage is not evidence that HOME was honoured.
+  # The Modules really ran. Only a Module body reaches any of these, so without them a loop
+  # that called nothing at all would still report every COMPLETED above. `defaults` is the
+  # stub: these two functions ask nothing, so every pass reaches them.
+  has "the dotfiles step reached its clone"      "$(probe)" "STUB git clone"
+  has "the identity step reached its binary"     "$(probe)" "IDENTITY ${STG}/identity/bin/identity apply"
+  has "and the macOS steps reached defaults"     "$(probe)" "STUB defaults write com.apple.dock"
+  # The writes that did happen landed in the home the run was given: absence of damage is not
+  # evidence that HOME was honoured.
   is "the link the identity step makes landed in the fake home" "symlink" \
      "$([ -L "$SP_HOME/.local/bin/identity" ] && echo symlink || echo absent)"
-  # The Modules really ran. Only a Module body reaches either of these, so without them a
-  # loop that called nothing at all would still report every COMPLETED above.
-  has "the dotfiles step reached its clone"      "$(probe)" "STUB git clone"
-  has "and the identity step reached its binary" "$(probe)" "IDENTITY ${STG}/identity/bin/identity apply"
-  # The two halves are the two halves, rather than one branch run twice.
+  # What nobody agreed to was not attempted, and the three passes are three branches.
   case "$smoke_pass" in
-    upgrade)     hasnt "--upgrade asked nothing"                  "$OUT" "PROMPT" ;;
-    interactive) has   "the interactive half asked and was declined" "$OUT" "PROMPT" ;;
+    upgrade) hasnt "--upgrade asked nothing"                  "$OUT" "PROMPT" ;;
+    decline) has   "the declining pass asked"                 "$OUT" "PROMPT" ;;
+    accept)  has   "the accepting pass got past a question"   "$(probe)" "STUB chsh -s"
+             has   "and into a build"                         "$(probe)" "STUB yarn build" ;;
   esac
+  if [ "$smoke_pass" != accept ]; then
+    hasnt "no package manager was reached"     "$(probe)" "STUB brew install"
+    hasnt "nothing asked for root"             "$(probe)" "STUB sudo"
+    hasnt "and the login shell was left alone" "$(probe)" "STUB chsh"
+  fi
 done
+
+# ---------------------------------------------------------------------------
+echo "== a step that fails is reported, and does not end the run =="
+# Under the script's own `set -e`, which the passes above switch off.
+reset_spawn; SP_STAGE="$(stage failing)"
+SP_SOURCE=". $T/smoke-stubs.bash
+rust_present() { return 0; }
+speed_up_window_animations
+upgrade_rust
+echo REACHED-THE-NEXT-STEP"
+run_spawn
+has "a refused defaults write does not abort"         "$OUT" "REACHED-THE-NEXT-STEP"
+has "and a failed rustup check is a failure"          "$OUT" "FAILED rust: rustup check exited 1"
+hasnt "never 'up to date'"                            "$OUT" "toolchain up to date"
+
+echo "== the fish completion lines survive a config that already has an end =="
+reset_spawn; SP_STAGE="$(stage fish)"; SP_HOME="$T/home-fish"
+FISH_CFG="$SP_HOME/kernvex/dotfiles/fish/.config/fish/config.fish"
+mkdir -p "$(dirname "$FISH_CFG")"; printf 'if true\nend\n' > "$FISH_CFG"
+SP_SOURCE='CAVEATS_ACTION=("fish completions are in vendor_completions.d")
+apply_known_caveat_actions; apply_known_caveat_actions'
+run_spawn
+is "both directories are added, once each" "2" "$(grep -c 'set -p fish_complete_path' "$FISH_CFG")"
+is "and every if still has its end" "$(grep -c '^if ' "$FISH_CFG")" "$(grep -c '^end$' "$FISH_CFG")"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

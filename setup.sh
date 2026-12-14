@@ -16,14 +16,11 @@ ESETUP_ORIGINAL_PATH="$PATH"
 ESETUP_ORIGINAL_SHELL="${SHELL:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# This repo's root, under the name the Modules read it by. Resolved from the script's own
-# location and never from the caller's working directory, so where a run was started
-# cannot defeat it — which is also how every scripts/*.sh computes the same value for
-# itself. modules/identity.sh expands it, and because this file runs under `set -u` an
-# unassigned name aborts at the expansion rather than returning non-zero: `set -u` is
-# checked before the `|| true` that step is called behind, so the abort took the whole run
-# with it. Every full run and every --upgrade died there, after dotfiles and before Node,
-# Rust and the skills, from 2026-08-04 until this line existed.
+# The same directory, under the name modules/identity.sh reads it by; the other Modules read
+# SCRIPT_DIR. It comes from the script's own location, never the caller's working directory,
+# so where a run was started cannot defeat it. Left unassigned, it aborts the whole run under
+# `set -u`, whatever `|| true` the step is called behind: every full run and every --upgrade
+# died there, before Node, Rust and the skills, from 2026-08-04 until this line existed.
 MANAGER_REPO="$SCRIPT_DIR"
 # Where the standalone dotfiles repo is cloned and stowed from (see docs/adr/0004).
 TARGET_DOTFILES="${TARGET_DOTFILES:-${HOME}/kernvex/dotfiles}"
@@ -245,14 +242,11 @@ apply_known_caveat_actions() {
 
   if [[ "$need_fish_paths" -eq 1 ]]; then
     mkdir -p "$(dirname "$fish_cfg")"
-    ensure_line_in_file "" "$fish_cfg"
+    # One statement per line, never an `if … end` block: ensure_line_in_file skips a line the
+    # file already has, so a second `end` is dropped and fish cannot parse what is left.
     ensure_line_in_file "# Homebrew fish completion paths (auto-added from caveat actions)" "$fish_cfg"
-    ensure_line_in_file "if test -d (brew --prefix)/share/fish/completions" "$fish_cfg"
-    ensure_line_in_file "  set -p fish_complete_path (brew --prefix)/share/fish/completions" "$fish_cfg"
-    ensure_line_in_file "end" "$fish_cfg"
-    ensure_line_in_file "if test -d (brew --prefix)/share/fish/vendor_completions.d" "$fish_cfg"
-    ensure_line_in_file "  set -p fish_complete_path (brew --prefix)/share/fish/vendor_completions.d" "$fish_cfg"
-    ensure_line_in_file "end" "$fish_cfg"
+    ensure_line_in_file "test -d (brew --prefix)/share/fish/completions; and set -p fish_complete_path (brew --prefix)/share/fish/completions" "$fish_cfg"
+    ensure_line_in_file "test -d (brew --prefix)/share/fish/vendor_completions.d; and set -p fish_complete_path (brew --prefix)/share/fish/vendor_completions.d" "$fish_cfg"
     log_info "Applied known caveat action: added Homebrew fish completion paths to ${fish_cfg}."
   fi
 
@@ -1215,9 +1209,11 @@ source "${MODULES_DIR}/claude.sh"
 # reach one of its functions would, without this, be a machine setup. That is not a
 # hypothetical: a sibling script in this project was once sourced in order to call one
 # function and ran a full installer three times against a live machine, overwriting
-# settings whose previous values are gone. The guard is also what lets a test source this
-# file to call the Modules' entry points one at a time, which is how a missing variable
-# now fails a suite instead of a machine (tests/setup.test.sh).
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+# settings whose previous values are gone. The guard is also what lets tests/setup.test.sh
+# source this file and call the Modules' functions one at a time.
+#
+# `return` succeeds only in a sourced file. Comparing BASH_SOURCE[0] with $0 instead would
+# skip the whole run, silently and with exit 0, when `bash setup.sh` finds this file on PATH.
+if ! (return 0 2>/dev/null); then
   main "$@"
 fi

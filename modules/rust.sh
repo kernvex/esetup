@@ -22,9 +22,7 @@ upgrade_rust() {
   command -v rustup &>/dev/null || return 0
 
   local out rc=0
-  if ! out="$(rustup check 2>&1)"; then
-    rc=$?
-  fi
+  out="$(rustup check 2>&1)" || rc=$?   # not `if ! …`, after which $? is always 0
   if [[ "$rc" -ne 0 ]] && [[ "$rc" -ne 100 ]]; then
     log_warn "rustup check exited ${rc}."
     record_failed "rust" "rustup check exited ${rc}"
