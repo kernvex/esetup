@@ -45,6 +45,8 @@ emil-skills   skills/choreograph                   emil-choreograph
 emil-skills   skills/gestures                      emil-gestures
 emil-skills   skills/learn-taste                   emil-learn-taste
 emil-skills   skills/remove-animations             emil-remove-animations
+emil-skills   skills/fix-layout-shift              emil-fix-layout-shift
+emil-skills   skills/interrupt-ui                  emil-interrupt-ui
 
 # leonxlnx/taste-skill : frontend design direction. Folder names differ from the frontmatter
 # names upstream; the target name follows the frontmatter name, which is what the menu shows.
