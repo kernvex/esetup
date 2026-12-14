@@ -80,7 +80,7 @@ it is always Manual — never something a run converges.
 ### Code layout
 
 **Module**:
-A sourced per-tool file under `modules/` (`rust.sh`, `node.sh`, `voiceink.sh`, …) holding one
+A sourced per-tool file under `modules/` (`rust.sh`, `node.sh`, `karabiner.sh`, …) holding one
 tool's leaf install routine(s). `source`d into the single `setup.sh` process — never executed
 standalone — so it shares every global, helper, ownership array, the Plan, and the accumulating
 Manual list. `main()` calls its functions in explicit order; sourcing only *defines* them.
@@ -103,24 +103,8 @@ _Avoid_: package, dependency
 
 **Non-Artifact**:
 A step in `setup.sh` that changes the machine but has no version to diff: stowing, `chsh`,
-applying caveat actions, the Karabiner build, the VoiceInk Source Build. Never part of a Plan.
+applying caveat actions, the Karabiner build. Never part of a Plan.
 Under `--upgrade` the idempotent ones run and the destructive ones are suppressed into Manual.
-
-**Source Build**:
-A Non-Artifact that clones an upstream GPL repo, compiles it locally, and installs the
-resulting app — chosen where the brew cask is paid or license-gated. VoiceInk is the first:
-its cask is a paywalled pre-built binary, but the GPL-3.0 source builds free (`make local`,
-ad-hoc signed). "Free" is not inherent to the source — the *same* source is trial-gated
-unless compiled with the `LOCAL_BUILD` flag, which `make local` sets and which hardcodes
-`licenseState = .licensed` (`LicenseViewModel.swift`). Compiled without it (the official
-release), that source runs a 7-day trial. So the trap is a signature mismatch: the free
-Source Build is **ad-hoc signed** (`codesign` shows `Signature=adhoc`, no authority);
-the paid/trial binary is **Developer ID signed + notarized** (Authority: Prakash Joshi,
-stapled ticket). If `/Applications/VoiceInk.app` shows a Developer ID, you're running the
-trial binary, not your build, regardless of what setup intended. Carries an upstream version
-but no Plan; updated by re-running the build (`git pull`), never `brew upgrade`. Heavy and
-destructive, so like the Karabiner build it is suppressed into Manual under `--upgrade`.
-_Avoid_: Artifact (no brew receipt, no Version Diff)
 
 ### Ownership
 

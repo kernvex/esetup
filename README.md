@@ -88,6 +88,12 @@ launchctl kickstart -k "gui/$(id -u)/org.pqrs.karabiner.karabiner_console_user_s
 
 **Raycast follow-up:** many Hyper-key bindings open `raycast://…` deep links (built-in Raycast commands plus third-party extensions such as Toothpick, Silent Mention, and custom script commands). Until those extensions or scripts are installed, some shortcuts may do nothing or show an error in Raycast. A future pass can document required extensions or trim `rules.ts` to match what you actually install.
 
+## MacWhisper
+
+`setup.sh` installs the **MacWhisper** cask (transcription, speaker labels, dictation; all on-device), which also links its command-line tool `mw`. The `/watch` skill transcribes with it.
+
+Two things stay manual on a new Mac, and the run lists the first under Manual until it is done: enter the Pro licence key in the app (it is kept in the login Keychain, never in this repo), and let the app download a transcription model on first launch (if `mw` then says no model is selected, run `mw models select <id>` with an id from `mw models list`).
+
 ## Obsidian Habits
 
 The repo includes a **git submodule** at [`obsidian-habit-tracker`](./obsidian-habit-tracker) ([`kernvex/obsidian-habit-tracker`](https://github.com/kernvex/obsidian-habit-tracker)): a generator that turns `habits.md` into a full Obsidian **Habits** vault (daily-note template, Bases views, heatmaps, streak dashboard). Same pattern as `karabiner-manager`. See [docs/adr/0005](./docs/adr/0005-obsidian-habit-tracker-submodule.md).

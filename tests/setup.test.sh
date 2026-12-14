@@ -100,9 +100,9 @@ make_stub() { # $1 = directory, $2 = command name, $3 = exit code
 }
 DANGEROUS="brew git curl uv gh defaults sudo chsh killall launchctl open xcode-select
            xcodebuild dotnet fnm node yarn corepack bun fish rustup rustc rustup-init jq
-           brctl stow rsync make cmake docker ssh scp pgrep systemsetup"
+           brctl stow rsync make cmake docker ssh scp pgrep systemsetup security"
 for s in $DANGEROUS; do make_stub "$STUBS" "$s" 1; make_stub "$STUBS_OK" "$s" 0; done
-# Deliberately NOT stubbed: agent-reach, claude, mlx_whisper, conda, sdk. Those are what
+# Deliberately NOT stubbed: agent-reach, claude, conda, sdk. Those are what
 # the Steps produce, not what they run, and a `command -v` that finds one sends its Module
 # down the "already present" branch. A machine with nothing on it is the state worth
 # exercising, and the fence is what makes their absence true everywhere rather than only
@@ -403,11 +403,11 @@ has   "and the module resolved its binary under the staged repo, not elsewhere" 
 # Written out, then checked against what is really there, so a Module function that setup.sh
 # starts calling cannot quietly go uncovered. A function only another Module function calls is
 # reached through its caller.
-CALLED="disable_spotlight_hotkey install_claude
+CALLED="disable_spotlight_hotkey install_claude install_macwhisper
 optional_agent_reach optional_db_tunnel optional_dotnet optional_dotnet_versioned
 optional_gcloud optional_karabiner_manager optional_miniconda
-optional_obsidian_habit_tracker optional_obsidian_lingo optional_sdkman optional_voiceink
-run_fnm_default_node run_mlx_whisper_tool run_rustup_default_toolchain
+optional_obsidian_habit_tracker optional_obsidian_lingo optional_sdkman
+run_fnm_default_node run_rustup_default_toolchain
 set_fish_default_shell setup_claude_skills setup_dotfiles setup_identity_routing
 speed_up_window_animations"
 
@@ -519,6 +519,30 @@ run_spawn
 has "a refused defaults write does not abort"         "$OUT" "REACHED-THE-NEXT-STEP"
 has "and a failed rustup check is a failure"          "$OUT" "FAILED rust: rustup check exited 1"
 hasnt "never 'up to date'"                            "$OUT" "toolchain up to date"
+
+echo "== MacWhisper: installed by the run, licensed by a person =="
+# The stubbed `security` fails in one set and succeeds in the other, which is a Mac without
+# a licence and a Mac with one.
+MW_OWNED='brew_owns_cask() { [ "$1" = macwhisper ]; }'
+reset_spawn; SP_STAGE="$(stage mw-unlicensed)"
+SP_SOURCE=". $T/smoke-stubs.bash
+$MW_OWNED
+install_macwhisper"
+run_spawn
+has   "the cask goes through the shared cask step"  "$OUT" "BREW-CASK macwhisper"
+has   "a Mac with no licence is told to enter one"  "$OUT" "MANUAL macwhisper: no Pro licence"
+hasnt "the lookup never asks for the key itself"    "$(probe)" " -w"
+reset_spawn; SP_STAGE="$(stage mw-licensed)"; SP_STUBS="$STUBS_OK"
+SP_SOURCE=". $T/smoke-stubs.bash
+$MW_OWNED
+install_macwhisper"
+run_spawn
+hasnt "a licensed Mac is told nothing"              "$OUT" "MANUAL macwhisper"
+reset_spawn; SP_STAGE="$(stage mw-absent)"
+SP_SOURCE=". $T/smoke-stubs.bash
+install_macwhisper"
+run_spawn
+hasnt "a cask that did not land asks for no licence" "$OUT" "MANUAL macwhisper"
 
 echo "== the fish completion lines survive a config that already has an end =="
 reset_spawn; SP_STAGE="$(stage fish)"; SP_HOME="$T/home-fish"

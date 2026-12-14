@@ -1009,11 +1009,6 @@ main() {
   brew_install_formula fish "fish"
   export_shell_for_homebrew_fish
 
-  # Early, opt-in Source Build (default no). Placed here so a user who only wants
-  # VoiceInk can answer and bail before the bulk of the install, while cmake still
-  # inherits fish completions from the SHELL export just above.
-  optional_voiceink
-
   local formulas=(
     eza zoxide starship ripgrep bat fd gnu-sed atuin lazygit gh jq stow tmux fzf fnm neovim go tree-sitter-cli flamegraph
     # Keg-only, and pinned to 5.4 on purpose: it exists to run the dotfiles'
@@ -1022,8 +1017,8 @@ main() {
     # different language from the one the code actually runs on.
     lua@5.4
     # Media pipeline for the /watch skill (skills/6eniu5/watch): yt-dlp fetches
-    # captions/audio, ffmpeg cuts frames, uv installs the mlx-whisper ASR tool
-    # (see modules/watch-media.sh for that non-Artifact step).
+    # captions/audio, ffmpeg cuts frames. Its transcription is MacWhisper's `mw`
+    # (modules/macwhisper.sh). uv installs agent-reach.
     yt-dlp ffmpeg uv
   )
   for f in "${formulas[@]}"; do
@@ -1089,6 +1084,8 @@ main() {
     disable_spotlight_hotkey
   fi
 
+  install_macwhisper
+
   speed_up_window_animations
 
   # Guarded: a curl blip in the native Claude installer must not abort the whole run
@@ -1120,7 +1117,6 @@ main() {
 
   run_fnm_default_node || record_failed "node" "fnm default-node setup failed"
   run_rustup_default_toolchain || record_failed "rust" "rustup toolchain setup failed"
-  run_mlx_whisper_tool || record_failed "mlx-whisper" "uv tool install failed"
 
   optional_karabiner_manager || record_failed "karabiner-manager" "karabiner build/config failed"
 
@@ -1190,9 +1186,8 @@ source "${MODULES_DIR}/dotfiles.sh"
 source "${MODULES_DIR}/identity.sh"
 source "${MODULES_DIR}/node.sh"
 source "${MODULES_DIR}/rust.sh"
-source "${MODULES_DIR}/watch-media.sh"
+source "${MODULES_DIR}/macwhisper.sh"
 source "${MODULES_DIR}/karabiner.sh"
-source "${MODULES_DIR}/voiceink.sh"
 source "${MODULES_DIR}/miniconda.sh"
 source "${MODULES_DIR}/sdkman.sh"
 source "${MODULES_DIR}/gcloud.sh"
