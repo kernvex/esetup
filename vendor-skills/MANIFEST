@@ -45,7 +45,9 @@ emil-skills   skills/choreograph                   emil-choreograph
 emil-skills   skills/gestures                      emil-gestures
 emil-skills   skills/learn-taste                   emil-learn-taste
 emil-skills   skills/remove-animations             emil-remove-animations
-emil-skills   skills/fix-layout-shift              emil-fix-layout-shift
+# user-only: it adds a dev dependency, test scripts and recordings to the repo it runs in, which
+# is more than a question about a jumping page should set off by itself.
+emil-skills   skills/fix-layout-shift              emil-fix-layout-shift          user-only
 emil-skills   skills/interrupt-ui                  emil-interrupt-ui
 
 # leonxlnx/taste-skill : frontend design direction. Folder names differ from the frontmatter
